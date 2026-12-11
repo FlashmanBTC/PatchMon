@@ -5010,6 +5010,7 @@ sudo systemctl restart patchmon-agent  # restart to apply changes
 | `integrations.docker` | No (synced from server) |
 | `integrations.compliance` | No (synced from server) |
 | `integrations.ssh-proxy-enabled` | Yes (manual config only) |
+| `integrations.reboot-enabled` | Yes (manual config only) |
 | Credentials (`api_id` / `api_key`) | Yes |
 
 ### Agent Updates
@@ -5823,7 +5824,7 @@ report_offset: 0
 # will push the change to the agent via WebSocket. The agent then
 # updates config.yml and restarts the relevant service.
 #
-# EXCEPTION: ssh-proxy-enabled and rdp-proxy-enabled CANNOT be pushed from the server.
+# EXCEPTION: ssh-proxy-enabled, rdp-proxy-enabled and reboot-enabled CANNOT be pushed from the server.
 # It must be manually set in this file (see below).
 integrations:
   # Docker integration: monitors containers, images, volumes, networks.
@@ -5858,6 +5859,12 @@ integrations:
   #     the server and RDP enabled on the Windows host.
   # Default: false
   rdp-proxy-enabled: false
+
+  # Host reboot: allows the PatchMon UI to reboot this host (Linux, FreeBSD).
+  #     SECURITY: Same as SSH proxy. Requires manual configuration.
+  #     Cannot be pushed from the server.
+  # Default: false
+  reboot-enabled: false
 
 # ─── Docker Image Update Check ───────────────────────────────────────
 # Checks each image's registry for a newer image behind the same tag.
@@ -6179,6 +6186,39 @@ Restart-Service -Name PatchMonAgent
 ##### How to Disable RDP Proxy
 
 Set `rdp-proxy-enabled` back to `false` in `config.yml` and restart the agent service. Existing RDP sessions are terminated: restarting the agent drops its connection to the server, which ends every open RDP session to that host with an error in the browser.
+
+#### Host Reboot (`reboot-enabled`)
+
+| | |
+|---|---|
+| **Type** | Boolean |
+| **Default** | `false` |
+| **Server-pushable** | No (manual edit required) |
+| **Platforms** | Linux, FreeBSD (Windows and macOS refuse the request) |
+
+When a host reports that a reboot is required, users with the `can_manage_patching` permission see a **Reboot** button on the host detail page. The server sends a reboot request to the agent. The agent only acts on it when this setting is `true`, so a compromised server cannot reboot hosts whose operators have not opted in. The agent also refuses while a patch run or an agent update is in progress.
+
+The agent does not reply to the server. The UI treats the host as rebooted once it reports a newer boot time, and shows a hint if that does not happen within two minutes.
+
+##### How to Enable Host Reboot
+
+1. Open `/etc/patchmon/config.yml` on the host as root.
+2. Set the flag under `integrations`:
+
+```yaml
+integrations:
+  reboot-enabled: true
+```
+
+3. Restart the agent:
+
+```bash
+sudo systemctl restart patchmon-agent.service
+```
+
+##### How to Disable Host Reboot
+
+Set `reboot-enabled` back to `false` (or remove it) and restart the agent service.
 
 ### Docker Image Update Check (`docker_update_check`) {#docker-image-update-check-docker_update_check}
 
