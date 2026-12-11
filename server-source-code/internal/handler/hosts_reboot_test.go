@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,7 +9,11 @@ import (
 	"time"
 
 	"github.com/PatchMon/PatchMon/server-source-code/internal/agentregistry"
+	hostctx "github.com/PatchMon/PatchMon/server-source-code/internal/context"
+	"github.com/PatchMon/PatchMon/server-source-code/internal/store"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gorilla/websocket"
+	"github.com/redis/go-redis/v9"
 )
 
 // connectCapturingAgent registers a fake agent whose received text frames land on the returned channel.
@@ -44,7 +49,7 @@ func connectCapturingAgent(t *testing.T, reg *agentregistry.Registry, apiID stri
 
 func TestRequestRebootAgentOffline(t *testing.T) {
 	h := &HostsHandler{registry: agentregistry.New()}
-	status, msg := h.requestReboot("patchmon_offline")
+	status, msg := h.requestReboot(context.Background(), "patchmon_offline")
 	if status != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", status)
 	}
@@ -58,7 +63,7 @@ func TestRequestRebootSendsRebootMessage(t *testing.T) {
 	got := connectCapturingAgent(t, reg, "patchmon_online")
 	h := &HostsHandler{registry: reg}
 
-	status, _ := h.requestReboot("patchmon_online")
+	status, _ := h.requestReboot(context.Background(), "patchmon_online")
 	if status != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202", status)
 	}
@@ -69,5 +74,42 @@ func TestRequestRebootSendsRebootMessage(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("agent received no message")
+	}
+}
+
+func TestMarkRebootRequestedOverwritesOldResult(t *testing.T) {
+	ctx := context.Background()
+	mr := miniredis.RunT(t)
+	rc := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rc.Close() })
+	status := store.NewIntegrationStatusStore(&hostctx.RedisResolver{Default: rc})
+	h := &HostsHandler{integrationStatus: status}
+
+	if err := status.Set(ctx, "patchmon_x", "reboot", map[string]interface{}{"status": "refused", "message": "old"}); err != nil {
+		t.Fatal(err)
+	}
+	h.markRebootRequested(ctx, "patchmon_x")
+
+	got, err := status.Get(ctx, "patchmon_x", "reboot")
+	if err != nil || got == nil {
+		t.Fatalf("Get = %v, %v", got, err)
+	}
+	if got["status"] != "requested" || got["message"] != "" {
+		t.Fatalf("status = %v, want requested with empty message", got)
+	}
+}
+
+func TestMarkRebootRequestedWithoutStore(t *testing.T) {
+	(&HostsHandler{}).markRebootRequested(context.Background(), "patchmon_x") // must not panic
+}
+
+func TestIsValidIntegrationName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"compliance": true, "docker": true, "reboot": true,
+		"ssh-proxy-enabled": false, "": false, "../x": false,
+	} {
+		if got := isValidIntegrationName(name); got != want {
+			t.Errorf("isValidIntegrationName(%q) = %v, want %v", name, got, want)
+		}
 	}
 }

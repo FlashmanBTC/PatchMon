@@ -1011,7 +1011,7 @@ func (h *HostsHandler) GetIntegrations(w http.ResponseWriter, r *http.Request) {
 func (h *HostsHandler) GetIntegrationStatus(w http.ResponseWriter, r *http.Request) {
 	hostID := chi.URLParam(r, "hostId")
 	integrationName := chi.URLParam(r, "integrationName")
-	if integrationName != "compliance" && integrationName != "docker" {
+	if !isValidIntegrationName(integrationName) {
 		Error(w, http.StatusBadRequest, "Invalid integration name")
 		return
 	}
@@ -1521,7 +1521,7 @@ func (h *HostsHandler) Reboot(w http.ResponseWriter, r *http.Request) {
 	userID, _ := r.Context().Value(middleware.UserIDKey).(string)
 	slog.Info("reboot requested", "host_id", hostID, "api_id", host.ApiID, "user_id", userID)
 
-	status, msg := h.requestReboot(host.ApiID)
+	status, msg := h.requestReboot(r.Context(), host.ApiID)
 	if status != http.StatusAccepted {
 		Error(w, status, msg)
 		return
@@ -1530,13 +1530,36 @@ func (h *HostsHandler) Reboot(w http.ResponseWriter, r *http.Request) {
 }
 
 // requestReboot sends the reboot message over the agent's WebSocket and returns the HTTP status and message.
-func (h *HostsHandler) requestReboot(apiID string) (int, string) {
+func (h *HostsHandler) requestReboot(ctx context.Context, apiID string) (int, string) {
 	if !h.registry.IsConnected(apiID) {
 		return http.StatusServiceUnavailable, "Agent is not connected"
 	}
+	h.markRebootRequested(ctx, apiID)
 	if err := h.registry.SendMessage(apiID, websocket.TextMessage, []byte(`{"type":"reboot"}`)); err != nil {
 		slog.Warn("reboot: send failed", "api_id", apiID, "error", err)
 		return http.StatusInternalServerError, "Failed to send reboot request to agent"
 	}
 	return http.StatusAccepted, "Reboot requested"
+}
+
+// markRebootRequested resets the stored reboot result so an answer from an earlier
+// attempt cannot be mistaken for the answer to this one.
+func (h *HostsHandler) markRebootRequested(ctx context.Context, apiID string) {
+	if h.integrationStatus == nil {
+		return
+	}
+	err := h.integrationStatus.Set(ctx, apiID, "reboot", map[string]interface{}{
+		"integration": "reboot",
+		"status":      "requested",
+		"message":     "",
+		"timestamp":   time.Now().UTC().Format(time.RFC3339),
+	})
+	if err != nil {
+		slog.Warn("reboot: could not reset stored status", "api_id", apiID, "error", err)
+	}
+}
+
+// isValidIntegrationName reports whether the integration status endpoint serves this name.
+func isValidIntegrationName(name string) bool {
+	return name == "compliance" || name == "docker" || name == "reboot"
 }
