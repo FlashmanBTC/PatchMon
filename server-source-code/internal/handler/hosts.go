@@ -14,6 +14,7 @@ import (
 	"github.com/PatchMon/PatchMon/server-source-code/internal/agentregistry"
 	hostctx "github.com/PatchMon/PatchMon/server-source-code/internal/context"
 	"github.com/PatchMon/PatchMon/server-source-code/internal/database"
+	"github.com/PatchMon/PatchMon/server-source-code/internal/middleware"
 	"github.com/PatchMon/PatchMon/server-source-code/internal/models"
 	"github.com/PatchMon/PatchMon/server-source-code/internal/notifications"
 	"github.com/PatchMon/PatchMon/server-source-code/internal/queue"
@@ -1506,4 +1507,36 @@ func generateApiCredentials() (apiID, apiKey, apiKeyHash string, err error) {
 		return "", "", "", err
 	}
 	return apiID, apiKey, string(hash), nil
+}
+
+// Reboot asks a connected agent to reboot its host. The agent only complies when the
+// operator enabled integrations.reboot-enabled locally; the server cannot set that flag.
+func (h *HostsHandler) Reboot(w http.ResponseWriter, r *http.Request) {
+	hostID := chi.URLParam(r, "hostId")
+	host, err := h.hosts.GetByID(r.Context(), hostID)
+	if err != nil || host == nil {
+		Error(w, http.StatusNotFound, "Host not found")
+		return
+	}
+	userID, _ := r.Context().Value(middleware.UserIDKey).(string)
+	slog.Info("reboot requested", "host_id", hostID, "api_id", host.ApiID, "user_id", userID)
+
+	status, msg := h.requestReboot(host.ApiID)
+	if status != http.StatusAccepted {
+		Error(w, status, msg)
+		return
+	}
+	JSON(w, status, map[string]string{"message": msg})
+}
+
+// requestReboot sends the reboot message over the agent's WebSocket and returns the HTTP status and message.
+func (h *HostsHandler) requestReboot(apiID string) (int, string) {
+	if !h.registry.IsConnected(apiID) {
+		return http.StatusServiceUnavailable, "Agent is not connected"
+	}
+	if err := h.registry.SendMessage(apiID, websocket.TextMessage, []byte(`{"type":"reboot"}`)); err != nil {
+		slog.Warn("reboot: send failed", "api_id", apiID, "error", err)
+		return http.StatusInternalServerError, "Failed to send reboot request to agent"
+	}
+	return http.StatusAccepted, "Reboot requested"
 }
