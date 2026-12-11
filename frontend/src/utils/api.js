@@ -196,6 +196,9 @@ export const adminHostsAPI = {
 		}),
 	forceAgentUpdate: (hostId) => api.post(`/hosts/${hostId}/force-agent-update`),
 	reboot: (hostId) => api.post(`/hosts/${hostId}/reboot`),
+	rebootBulk: (hostIds) => api.post("/hosts/bulk/reboot", { hostIds }),
+	rebootBulkStatus: (hostIds) =>
+		api.post("/hosts/bulk/reboot-status", { hostIds }),
 	refreshIntegrationStatus: (hostId) =>
 		api.post(`/hosts/${hostId}/refresh-integration-status`),
 	fetchReport: (hostId) => api.post(`/hosts/${hostId}/fetch-report`),

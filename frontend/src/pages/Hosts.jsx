@@ -40,6 +40,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import AddHostWizard from "../components/AddHostWizard";
 import HostStatusPills from "../components/HostStatusPills";
+import BulkRebootButton from "../components/host/BulkRebootButton";
+import BulkRebootModal from "../components/host/BulkRebootModal";
 import {
 	AgentVersionIndicators,
 	ConfigVersionValue,
@@ -141,6 +143,7 @@ const Hosts = () => {
 	);
 	const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
 	const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
+	const [showBulkRebootModal, setShowBulkRebootModal] = useState(false);
 	const [bulkFetchReportMessage, setBulkFetchReportMessage] = useState({
 		text: "",
 		type: "success", // "success" or "error"
@@ -1929,6 +1932,9 @@ const Hosts = () => {
 									<span className="hidden sm:inline">Assign to Group</span>
 									<span className="sm:hidden">Assign</span>
 								</button>
+								<BulkRebootButton
+									onClick={() => setShowBulkRebootModal(true)}
+								/>
 								<button
 									type="button"
 									onClick={() => setShowBulkDeleteModal(true)}
@@ -2708,6 +2714,14 @@ const Hosts = () => {
 					onClose={() => setShowBulkAssignModal(false)}
 					onAssign={handleBulkAssign}
 					isLoading={bulkUpdateGroupMutation.isPending}
+				/>
+			)}
+
+			{/* Bulk Reboot Modal */}
+			{showBulkRebootModal && (
+				<BulkRebootModal
+					hosts={hosts.filter((h) => selectedHostsSet.has(h.id))}
+					onClose={() => setShowBulkRebootModal(false)}
 				/>
 			)}
 

@@ -11,6 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Hosts from "../../pages/Hosts";
 import { dashboardAPI } from "../../utils/api";
 
+// The bulk bar renders the reboot button, which checks the user's permission.
+vi.mock("../../contexts/AuthContext", () => ({
+	useAuth: () => ({ canManagePatching: () => true }),
+}));
+
 vi.mock("../../utils/api", async (importOriginal) => {
 	const actual = await importOriginal();
 	const ok = (data) => vi.fn(() => Promise.resolve({ data }));
