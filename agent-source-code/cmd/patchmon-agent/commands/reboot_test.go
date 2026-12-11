@@ -137,10 +137,12 @@ func TestRebootCommandsPerOS(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(bsd, [][]string{{"shutdown", "-r", "now"}}) {
 		t.Fatalf("freebsd = %v err=%v", bsd, err)
 	}
-	for _, goos := range []string{"windows", "darwin"} {
-		if _, err := rebootCommands(goos); err == nil {
-			t.Fatalf("%s must be refused", goos)
-		}
+	win, err := rebootCommands("windows")
+	if err != nil || !reflect.DeepEqual(win, [][]string{{"shutdown.exe", "/r", "/t", "0"}}) {
+		t.Fatalf("windows = %v err=%v", win, err)
+	}
+	if _, err := rebootCommands("darwin"); err == nil {
+		t.Fatal("darwin must be refused")
 	}
 }
 

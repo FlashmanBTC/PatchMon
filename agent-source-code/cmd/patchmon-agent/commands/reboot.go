@@ -78,6 +78,8 @@ func rebootCommands(goos string) ([][]string, error) {
 		return [][]string{{"systemctl", "reboot"}, {"shutdown", "-r", "now"}}, nil
 	case "freebsd":
 		return [][]string{{"shutdown", "-r", "now"}}, nil
+	case "windows":
+		return [][]string{{"shutdown.exe", "/r", "/t", "0"}}, nil
 	default:
 		return nil, fmt.Errorf("reboot is not supported on %s", goos)
 	}

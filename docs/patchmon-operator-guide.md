@@ -6194,7 +6194,7 @@ Set `rdp-proxy-enabled` back to `false` in `config.yml` and restart the agent se
 | **Type** | Boolean |
 | **Default** | `false` |
 | **Server-pushable** | No (manual edit required) |
-| **Platforms** | Linux, FreeBSD (Windows and macOS refuse the request) |
+| **Platforms** | Linux, FreeBSD, Windows (macOS refuses the request) |
 
 Users with the `can_manage_patching` permission see a **Reboot** button on the host detail page. It is always shown, whether or not the host reports that a reboot is required, so a host can also be restarted after other changes such as Docker updates. The server sends a reboot request to the agent. The agent only acts on it when this setting is `true`, so a compromised server cannot reboot hosts whose operators have not opted in. The agent also refuses while a patch run or an agent update is in progress.
 
@@ -6206,7 +6206,7 @@ On the **Hosts** page, select hosts and click **Reboot** in the bulk bar (requir
 
 ##### How to Enable Host Reboot
 
-1. Open `/etc/patchmon/config.yml` on the host as root.
+1. Open `/etc/patchmon/config.yml` on the host as root (Windows: `C:\ProgramData\PatchMon\config.yml` as administrator).
 2. Set the flag under `integrations`:
 
 ```yaml

@@ -525,7 +525,9 @@ const HostDetail = () => {
 				{rebootState === "timeout" && (
 					<p className="text-xs mt-1.5 text-warning-600 dark:text-warning-400">
 						Host did not reboot. Check that reboot-enabled: true is set under
-						integrations in /etc/patchmon/config.yml, then restart the agent.
+						integrations in the agent config (Linux: /etc/patchmon/config.yml,
+						Windows: C:\ProgramData\PatchMon\config.yml), then restart the
+						agent.
 					</p>
 				)}
 				{rebootError && (
