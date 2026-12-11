@@ -243,11 +243,25 @@ const HostDetail = () => {
 		refetchInterval: rebootRequestedAt ? 10000 : false,
 	});
 
+	// What the agent answered to the reboot request (accepted / refused + reason).
+	const { data: rebootAgentReply } = useQuery({
+		queryKey: ["reboot-status", hostId],
+		queryFn: () =>
+			adminHostsAPI
+				.getIntegrationSetupStatus(hostId, "reboot")
+				.then((res) => res.data?.status ?? null)
+				.catch(() => null),
+		enabled: !!rebootRequestedAt,
+		refetchInterval: (query) =>
+			query.state.data?.status === "refused" ? false : 3000,
+	});
+
 	const rebootNow = useTick(rebootRequestedAt ? 10000 : 3600000);
 	const rebootState = rebootStatus({
 		requestedAt: rebootRequestedAt,
 		bootTime: host?.boot_time,
 		now: rebootNow,
+		agentStatus: rebootAgentReply?.status,
 	});
 	// Stop polling a little after the host came back.
 	useEffect(() => {
@@ -450,7 +464,11 @@ const HostDetail = () => {
 	// Force agent update mutation
 	const rebootMutation = useMutation({
 		mutationFn: () => adminHostsAPI.reboot(hostId).then((res) => res.data),
-		onMutate: () => setRebootError(""),
+		onMutate: () => {
+			setRebootError("");
+			// Drop the previous answer so it cannot be shown for this attempt.
+			queryClient.removeQueries({ queryKey: ["reboot-status", hostId] });
+		},
 		onSuccess: () => {
 			setShowRebootModal(false);
 			setRebootRequestedAt(Date.now());
@@ -473,6 +491,7 @@ const HostDetail = () => {
 					disabled={
 						rebootMutation.isPending ||
 						rebootState === "pending" ||
+						rebootState === "rebooting" ||
 						!wsStatus?.connected
 					}
 					title={
@@ -481,12 +500,23 @@ const HostDetail = () => {
 					className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-danger-600 dark:text-danger-400 bg-danger-50 dark:bg-danger-900/20 border border-danger-200 dark:border-danger-800 rounded-md hover:bg-danger-100 dark:hover:bg-danger-900/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 				>
 					<Power className="h-3 w-3" />
-					{rebootState === "pending"
+					{rebootState === "pending" || rebootState === "rebooting"
 						? "Reboot requested"
 						: wsStatus?.connected
 							? "Reboot"
 							: "Offline"}
 				</button>
+				{rebootState === "rebooting" && (
+					<p className="text-xs mt-1.5 text-secondary-600 dark:text-white">
+						Agent accepted the reboot. Waiting for the host to come back.
+					</p>
+				)}
+				{rebootState === "refused" && (
+					<p className="text-xs mt-1.5 text-danger-600 dark:text-danger-400">
+						Agent refused the reboot:{" "}
+						{rebootAgentReply?.message || "no reason given"}
+					</p>
+				)}
 				{rebootState === "done" && (
 					<p className="text-xs mt-1.5 text-secondary-600 dark:text-white">
 						Host rebooted.
