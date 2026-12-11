@@ -36,6 +36,8 @@ func TestAgentVersionRe_CapturesPreRelease(t *testing.T) {
 		{"edge build with trailing text", "PatchMon Agent v2.0.3-rc.61 (linux/amd64)", "2.0.3-rc.61"},
 		{"edge build with newline", "PatchMon Agent v2.0.3-rc.61\n", "2.0.3-rc.61"},
 		{"git describe style", "2.0.2-60-gABC123", "2.0.2-60-gABC123"},
+		{"four part fork build", "patchmon-agent version 2.1.8.2", "2.1.8.2"},
+		{"four part with pre-release", "2.1.8.2-rc.1", "2.1.8.2-rc.1"},
 	}
 
 	for _, tt := range tests {
@@ -160,6 +162,11 @@ func TestLdflagsVersionRe(t *testing.T) {
 			name:    "alongside other -X flags",
 			ldflags: `-X main.commit=abc123 -X patchmon-agent/internal/pkgversion.Version=2.1.0 -X main.date=2026-08-04`,
 			want:    "2.1.0",
+		},
+		{
+			name:    "four part fork build",
+			ldflags: `-s -w -X patchmon-agent/internal/pkgversion.Version=2.1.8.2`,
+			want:    "2.1.8.2",
 		},
 		{
 			name:    "unrelated ldflags only",
