@@ -491,6 +491,10 @@ func runServiceLoop(stopCh <-chan struct{}) error {
 				if err := sendReport(false); err != nil {
 					logger.WithError(err).Warn("report_now failed")
 				}
+			case "reboot":
+				if err := handleReboot(); err != nil {
+					logger.WithError(err).Warn("reboot refused")
+				}
 			case "update_agent":
 				if _, err := updateAgentUnlessPatching(); err != nil {
 					logger.WithError(err).Warn("update_agent failed")
@@ -1956,6 +1960,9 @@ func connectOnce(out chan<- wsMsg, backoff *time.Duration) (connected bool, err 
 		case "report_now":
 			logger.Info("report_now received")
 			dispatchWSMessage(out, wsMsg{kind: "report_now"})
+		case "reboot":
+			logger.Info("reboot received")
+			dispatchWSMessage(out, wsMsg{kind: "reboot"})
 		case "update_agent":
 			logger.Info("update_agent received")
 			dispatchWSMessage(out, wsMsg{kind: "update_agent"})
