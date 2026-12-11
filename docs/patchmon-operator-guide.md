@@ -6198,7 +6198,11 @@ Set `rdp-proxy-enabled` back to `false` in `config.yml` and restart the agent se
 
 Users with the `can_manage_patching` permission see a **Reboot** button on the host detail page. It is always shown, whether or not the host reports that a reboot is required, so a host can also be restarted after other changes such as Docker updates. The server sends a reboot request to the agent. The agent only acts on it when this setting is `true`, so a compromised server cannot reboot hosts whose operators have not opted in. The agent also refuses while a patch run or an agent update is in progress.
 
-The agent does not reply to the server. The UI treats the host as rebooted once it reports a newer boot time, and shows a hint if that does not happen within two minutes.
+The agent reports its decision back to the server. If it refuses (flag not set, patch run or agent update in progress), the host detail page shows the reason right away. If it accepts, the page waits until the host reports a newer boot time and then shows "Host rebooted.". Agents older than this feature send no answer; for them the UI shows a hint after two minutes without a reboot.
+
+##### Rebooting several hosts
+
+On the **Hosts** page, select hosts and click **Reboot** in the bulk bar (requires `can_manage_patching`). A dialog lists the hosts for confirmation, then shows the outcome per host: sent, offline, refused (with the agent's reason) or accepted. At most 100 hosts per request. Each host's agent still applies its own `reboot-enabled` setting.
 
 ##### How to Enable Host Reboot
 
