@@ -461,6 +461,52 @@ const HostDetail = () => {
 		},
 	});
 
+	const renderRebootControl = () =>
+		canManagePatching() &&
+		(host.needs_reboot || rebootRequestedAt) && (
+			<div>
+				<p className="text-xs text-secondary-500 dark:text-white mb-1.5">
+					Reboot Host
+				</p>
+				<button
+					type="button"
+					onClick={() => setShowRebootModal(true)}
+					disabled={
+						rebootMutation.isPending ||
+						rebootState === "pending" ||
+						!wsStatus?.connected
+					}
+					title={
+						!wsStatus?.connected ? "Agent is not connected" : "Reboot this host"
+					}
+					className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-danger-600 dark:text-danger-400 bg-danger-50 dark:bg-danger-900/20 border border-danger-200 dark:border-danger-800 rounded-md hover:bg-danger-100 dark:hover:bg-danger-900/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+				>
+					<Power className="h-3 w-3" />
+					{rebootState === "pending"
+						? "Reboot requested"
+						: wsStatus?.connected
+							? "Reboot"
+							: "Offline"}
+				</button>
+				{rebootState === "done" && (
+					<p className="text-xs mt-1.5 text-secondary-600 dark:text-white">
+						Host rebooted.
+					</p>
+				)}
+				{rebootState === "timeout" && (
+					<p className="text-xs mt-1.5 text-warning-600 dark:text-warning-400">
+						Host did not reboot. Check that reboot-enabled: true is set under
+						integrations in /etc/patchmon/config.yml, then restart the agent.
+					</p>
+				)}
+				{rebootError && (
+					<p className="text-xs mt-1.5 text-danger-600 dark:text-danger-400">
+						{rebootError}
+					</p>
+				)}
+			</div>
+		);
+
 	const forceAgentUpdateMutation = useMutation({
 		mutationFn: () =>
 			adminHostsAPI.forceAgentUpdate(hostId).then((res) => res.data),
@@ -2355,53 +2401,7 @@ const HostDetail = () => {
 									)}
 								</div>
 
-								{canManagePatching() &&
-									(host.needs_reboot || rebootRequestedAt) && (
-										<div>
-											<p className="text-xs text-secondary-500 dark:text-white mb-1.5">
-												Reboot Host
-											</p>
-											<button
-												type="button"
-												onClick={() => setShowRebootModal(true)}
-												disabled={
-													rebootMutation.isPending ||
-													rebootState === "pending" ||
-													!wsStatus?.connected
-												}
-												title={
-													!wsStatus?.connected
-														? "Agent is not connected"
-														: "Reboot this host"
-												}
-												className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-danger-600 dark:text-danger-400 bg-danger-50 dark:bg-danger-900/20 border border-danger-200 dark:border-danger-800 rounded-md hover:bg-danger-100 dark:hover:bg-danger-900/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-											>
-												<Power className="h-3 w-3" />
-												{rebootState === "pending"
-													? "Reboot requested"
-													: wsStatus?.connected
-														? "Reboot"
-														: "Offline"}
-											</button>
-											{rebootState === "done" && (
-												<p className="text-xs mt-1.5 text-secondary-600 dark:text-white">
-													Host rebooted.
-												</p>
-											)}
-											{rebootState === "timeout" && (
-												<p className="text-xs mt-1.5 text-warning-600 dark:text-warning-400">
-													Host did not reboot. Check that reboot-enabled: true
-													is set under integrations in /etc/patchmon/config.yml,
-													then restart the agent.
-												</p>
-											)}
-											{rebootError && (
-												<p className="text-xs mt-1.5 text-danger-600 dark:text-danger-400">
-													{rebootError}
-												</p>
-											)}
-										</div>
-									)}
+								{renderRebootControl()}
 							</div>
 						</div>
 					</div>
@@ -3473,6 +3473,8 @@ const HostDetail = () => {
 											</p>
 										)}
 									</div>
+
+									{renderRebootControl()}
 								</div>
 							</div>
 						)}
