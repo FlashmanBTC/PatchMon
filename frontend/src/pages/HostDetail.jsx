@@ -25,6 +25,7 @@ import {
 	Monitor,
 	Package,
 	Play,
+	Power,
 	RefreshCw,
 	Send,
 	Server,
@@ -88,11 +89,13 @@ import {
 import { OSIcon } from "../utils/osIcons.jsx";
 import { patchingAPI } from "../utils/patchingApi";
 import { invalidateHostScope } from "../utils/queryScopes";
+import { rebootStatus } from "../utils/rebootStatus";
 import { getRemoteAccessTabs } from "../utils/remoteAccessTabs";
 import AgentActivityTab from "./hostdetail/AgentActivityTab";
 import CredentialsModal from "./hostdetail/CredentialsModal";
 import DeleteConfirmationModal from "./hostdetail/DeleteConfirmationModal";
 import PatchingRunOutput from "./hostdetail/PatchingRunOutput";
+import RebootConfirmationModal from "./hostdetail/RebootConfirmationModal";
 
 /**
  * Format a memory size (in GiB from the agent) for display.
@@ -131,7 +134,8 @@ const HostDetail = () => {
 	const location = useLocation();
 	const queryClient = useQueryClient();
 	const toast = useToast();
-	const { canManageHosts, canUseRemoteAccess, hasModule } = useAuth();
+	const { canManageHosts, canManagePatching, canUseRemoteAccess, hasModule } =
+		useAuth();
 	const [showCredentialsModal, setShowCredentialsModal] = useState(false);
 
 	// Get plaintext API key from navigation state (only available immediately after host creation)
@@ -157,6 +161,9 @@ const HostDetail = () => {
 	const [notes, setNotes] = useState("");
 	const [notesMessage, setNotesMessage] = useState({ text: "", type: "" });
 	const [updateMessage, setUpdateMessage] = useState({ text: "", jobId: "" });
+	const [showRebootModal, setShowRebootModal] = useState(false);
+	const [rebootRequestedAt, setRebootRequestedAt] = useState(null);
+	const [rebootError, setRebootError] = useState("");
 	const [reportMessage, setReportMessage] = useState({ text: "", jobId: "" });
 	const [integrationRefreshMessage, setIntegrationRefreshMessage] = useState({
 		text: "",
@@ -232,7 +239,22 @@ const HostDetail = () => {
 					offset: historyPage * historyLimit,
 				})
 				.then((res) => res.data),
+		// Poll for the new boot_time while a reboot is pending.
+		refetchInterval: rebootRequestedAt ? 10000 : false,
 	});
+
+	const rebootNow = useTick(rebootRequestedAt ? 10000 : 3600000);
+	const rebootState = rebootStatus({
+		requestedAt: rebootRequestedAt,
+		bootTime: host?.boot_time,
+		now: rebootNow,
+	});
+	// Stop polling a little after the host came back.
+	useEffect(() => {
+		if (rebootState !== "done") return;
+		const id = setTimeout(() => setRebootRequestedAt(null), 8000);
+		return () => clearTimeout(id);
+	}, [rebootState]);
 
 	// The tabs on this page (packages, integrations, compliance, Docker,
 	// patching) each own their query, so refreshing only the host record left
@@ -426,6 +448,19 @@ const HostDetail = () => {
 	};
 
 	// Force agent update mutation
+	const rebootMutation = useMutation({
+		mutationFn: () => adminHostsAPI.reboot(hostId).then((res) => res.data),
+		onMutate: () => setRebootError(""),
+		onSuccess: () => {
+			setShowRebootModal(false);
+			setRebootRequestedAt(Date.now());
+		},
+		onError: (error) => {
+			setShowRebootModal(false);
+			setRebootError(error.response?.data?.error || "Failed to request reboot");
+		},
+	});
+
 	const forceAgentUpdateMutation = useMutation({
 		mutationFn: () =>
 			adminHostsAPI.forceAgentUpdate(hostId).then((res) => res.data),
@@ -2319,6 +2354,54 @@ const HostDetail = () => {
 										</p>
 									)}
 								</div>
+
+								{canManagePatching() &&
+									(host.needs_reboot || rebootRequestedAt) && (
+										<div>
+											<p className="text-xs text-secondary-500 dark:text-white mb-1.5">
+												Reboot Host
+											</p>
+											<button
+												type="button"
+												onClick={() => setShowRebootModal(true)}
+												disabled={
+													rebootMutation.isPending ||
+													rebootState === "pending" ||
+													!wsStatus?.connected
+												}
+												title={
+													!wsStatus?.connected
+														? "Agent is not connected"
+														: "Reboot this host"
+												}
+												className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-danger-600 dark:text-danger-400 bg-danger-50 dark:bg-danger-900/20 border border-danger-200 dark:border-danger-800 rounded-md hover:bg-danger-100 dark:hover:bg-danger-900/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+											>
+												<Power className="h-3 w-3" />
+												{rebootState === "pending"
+													? "Reboot requested"
+													: wsStatus?.connected
+														? "Reboot"
+														: "Offline"}
+											</button>
+											{rebootState === "done" && (
+												<p className="text-xs mt-1.5 text-secondary-600 dark:text-white">
+													Host rebooted.
+												</p>
+											)}
+											{rebootState === "timeout" && (
+												<p className="text-xs mt-1.5 text-warning-600 dark:text-warning-400">
+													Host did not reboot. Check that reboot-enabled: true
+													is set under integrations in /etc/patchmon/config.yml,
+													then restart the agent.
+												</p>
+											)}
+											{rebootError && (
+												<p className="text-xs mt-1.5 text-danger-600 dark:text-danger-400">
+													{rebootError}
+												</p>
+											)}
+										</div>
+									)}
 							</div>
 						</div>
 					</div>
@@ -5664,6 +5747,14 @@ const HostDetail = () => {
 					plaintextApiKey={plaintextApiKey}
 				/>
 			)}
+
+			<RebootConfirmationModal
+				host={host}
+				isOpen={showRebootModal}
+				onClose={() => setShowRebootModal(false)}
+				onConfirm={() => rebootMutation.mutate()}
+				isLoading={rebootMutation.isPending}
+			/>
 
 			{/* Delete Confirmation Modal */}
 			{showDeleteModal && (
