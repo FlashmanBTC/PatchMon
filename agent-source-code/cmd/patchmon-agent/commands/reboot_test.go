@@ -32,13 +32,28 @@ func setRebootFlag(t *testing.T, enabled bool) {
 	t.Cleanup(func() { cfgManager = prev })
 }
 
+type rebootReport struct{ status, message string }
+
+// reports collects what the agent would send to the server; set by stubRebootRunner.
+var reports []rebootReport
+
 func stubRebootRunner(t *testing.T, err error) *int {
 	t.Helper()
 	calls := 0
+	reports = nil
 	prev := rebootRunner
-	rebootRunner = func() error { calls++; return err }
+	prevReporter := rebootReporter
+	rebootRunner = func() error {
+		calls++
+		reports = append(reports, rebootReport{"runner", ""})
+		return err
+	}
+	rebootReporter = func(status, message string) {
+		reports = append(reports, rebootReport{status, message})
+	}
 	t.Cleanup(func() {
 		rebootRunner = prev
+		rebootReporter = prevReporter
 		patchUpdateMu.Lock()
 		activePatchRuns, agentUpdateDeferred, agentUpdating = 0, false, false
 		patchUpdateMu.Unlock()
@@ -126,5 +141,46 @@ func TestRebootCommandsPerOS(t *testing.T) {
 		if _, err := rebootCommands(goos); err == nil {
 			t.Fatalf("%s must be refused", goos)
 		}
+	}
+}
+
+func TestRebootReportsRefusedWhenFlagOff(t *testing.T) {
+	setRebootFlag(t, false)
+	stubRebootRunner(t, nil)
+	_ = handleReboot()
+	if len(reports) != 1 || reports[0].status != "refused" || !strings.Contains(reports[0].message, "reboot-enabled") {
+		t.Fatalf("reports = %+v, want one refused mentioning reboot-enabled", reports)
+	}
+}
+
+func TestRebootReportsRefusedDuringPatchRun(t *testing.T) {
+	setRebootFlag(t, true)
+	stubRebootRunner(t, nil)
+	end, _ := beginPatchRun()
+	defer end()
+	_ = handleReboot()
+	if len(reports) != 1 || reports[0].status != "refused" || !strings.Contains(reports[0].message, "patch run in progress") {
+		t.Fatalf("reports = %+v, want one refused for patch run", reports)
+	}
+}
+
+func TestRebootReportsAcceptedBeforeRunner(t *testing.T) {
+	setRebootFlag(t, true)
+	stubRebootRunner(t, nil)
+	if err := handleReboot(); err != nil {
+		t.Fatal(err)
+	}
+	if len(reports) != 2 || reports[0].status != "accepted" || reports[1].status != "runner" {
+		t.Fatalf("reports = %+v, want accepted then runner", reports)
+	}
+}
+
+func TestRebootReportsRefusedWhenRunnerFails(t *testing.T) {
+	setRebootFlag(t, true)
+	stubRebootRunner(t, errors.New("boom"))
+	_ = handleReboot()
+	last := reports[len(reports)-1]
+	if last.status != "refused" || !strings.Contains(last.message, "boom") {
+		t.Fatalf("reports = %+v, want final refused with boom", reports)
 	}
 }
