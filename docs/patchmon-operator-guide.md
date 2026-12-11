@@ -6196,7 +6196,7 @@ Set `rdp-proxy-enabled` back to `false` in `config.yml` and restart the agent se
 | **Server-pushable** | No (manual edit required) |
 | **Platforms** | Linux, FreeBSD (Windows and macOS refuse the request) |
 
-When a host reports that a reboot is required, users with the `can_manage_patching` permission see a **Reboot** button on the host detail page. The server sends a reboot request to the agent. The agent only acts on it when this setting is `true`, so a compromised server cannot reboot hosts whose operators have not opted in. The agent also refuses while a patch run or an agent update is in progress.
+Users with the `can_manage_patching` permission see a **Reboot** button on the host detail page. It is always shown, whether or not the host reports that a reboot is required, so a host can also be restarted after other changes such as Docker updates. The server sends a reboot request to the agent. The agent only acts on it when this setting is `true`, so a compromised server cannot reboot hosts whose operators have not opted in. The agent also refuses while a patch run or an agent update is in progress.
 
 The agent does not reply to the server. The UI treats the host as rebooted once it reports a newer boot time, and shows a hint if that does not happen within two minutes.
 

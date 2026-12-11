@@ -462,8 +462,7 @@ const HostDetail = () => {
 	});
 
 	const renderRebootControl = () =>
-		canManagePatching() &&
-		(host.needs_reboot || rebootRequestedAt) && (
+		canManagePatching() && (
 			<div>
 				<p className="text-xs text-secondary-500 dark:text-white mb-1.5">
 					Reboot Host
