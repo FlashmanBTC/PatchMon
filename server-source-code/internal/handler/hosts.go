@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -1562,4 +1563,124 @@ func (h *HostsHandler) markRebootRequested(ctx context.Context, apiID string) {
 // isValidIntegrationName reports whether the integration status endpoint serves this name.
 func isValidIntegrationName(name string) bool {
 	return name == "compliance" || name == "docker" || name == "reboot"
+}
+
+const maxBulkRebootHosts = 100
+
+type rebootResult struct {
+	HostID string `json:"hostId"`
+	Name   string `json:"name"`
+	// State is "sent", "offline", "error" or "not_found".
+	State string `json:"state"`
+}
+
+type rebootStatusEntry struct {
+	Status  string `json:"status"` // "", "requested", "accepted" or "refused"
+	Message string `json:"message"`
+}
+
+// normalizeBulkIDs drops blanks and duplicates and enforces the 1..maxBulkRebootHosts limit.
+func normalizeBulkIDs(ids []string) ([]string, error) {
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if len(out) == 0 {
+		return nil, errors.New("hostIds required")
+	}
+	if len(out) > maxBulkRebootHosts {
+		return nil, fmt.Errorf("at most %d hosts per request", maxBulkRebootHosts)
+	}
+	return out, nil
+}
+
+// rebootHosts sends the reboot request to each host and reports the outcome per host.
+func (h *HostsHandler) rebootHosts(ctx context.Context, hosts []models.Host) []rebootResult {
+	results := make([]rebootResult, 0, len(hosts))
+	for _, host := range hosts {
+		state := "sent"
+		switch status, _ := h.requestReboot(ctx, host.ApiID); status {
+		case http.StatusAccepted:
+		case http.StatusServiceUnavailable:
+			state = "offline"
+		default:
+			state = "error"
+		}
+		results = append(results, rebootResult{HostID: host.ID, Name: host.FriendlyName, State: state})
+	}
+	return results
+}
+
+// bulkRebootStatuses returns the agent's last reboot answer for each host. Hosts without one get an empty status.
+func (h *HostsHandler) bulkRebootStatuses(ctx context.Context, hosts []models.Host) map[string]rebootStatusEntry {
+	out := make(map[string]rebootStatusEntry, len(hosts))
+	for _, host := range hosts {
+		entry := rebootStatusEntry{}
+		if h.integrationStatus != nil {
+			if st, err := h.integrationStatus.Get(ctx, host.ApiID, "reboot"); err == nil && st != nil {
+				entry.Status, _ = st["status"].(string)
+				entry.Message, _ = st["message"].(string)
+			}
+		}
+		out[host.ID] = entry
+	}
+	return out
+}
+
+// BulkReboot handles POST /hosts/bulk/reboot.
+func (h *HostsHandler) BulkReboot(w http.ResponseWriter, r *http.Request) {
+	ids, ok := h.bulkIDsFromRequest(w, r)
+	if !ok {
+		return
+	}
+	userID, _ := r.Context().Value(middleware.UserIDKey).(string)
+	slog.Info("bulk reboot requested", "count", len(ids), "user_id", userID)
+
+	results := make([]rebootResult, 0, len(ids))
+	for _, id := range ids {
+		host, err := h.hosts.GetByID(r.Context(), id)
+		if err != nil || host == nil {
+			results = append(results, rebootResult{HostID: id, State: "not_found"})
+			continue
+		}
+		slog.Info("reboot requested", "host_id", host.ID, "api_id", host.ApiID, "user_id", userID)
+		results = append(results, h.rebootHosts(r.Context(), []models.Host{*host})...)
+	}
+	JSON(w, http.StatusOK, map[string]interface{}{"results": results})
+}
+
+// BulkRebootStatus handles POST /hosts/bulk/reboot-status.
+func (h *HostsHandler) BulkRebootStatus(w http.ResponseWriter, r *http.Request) {
+	ids, ok := h.bulkIDsFromRequest(w, r)
+	if !ok {
+		return
+	}
+	hosts := make([]models.Host, 0, len(ids))
+	for _, id := range ids {
+		if host, err := h.hosts.GetByID(r.Context(), id); err == nil && host != nil {
+			hosts = append(hosts, *host)
+		}
+	}
+	JSON(w, http.StatusOK, map[string]interface{}{"statuses": h.bulkRebootStatuses(r.Context(), hosts)})
+}
+
+func (h *HostsHandler) bulkIDsFromRequest(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	var req struct {
+		HostIDs []string `json:"hostIds"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		Error(w, http.StatusBadRequest, "Invalid request body")
+		return nil, false
+	}
+	ids, err := normalizeBulkIDs(req.HostIDs)
+	if err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	return ids, true
 }
