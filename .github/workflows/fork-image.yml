@@ -1,0 +1,110 @@
+name: Fork server image
+
+# Fork-only: builds the reboot fork into ghcr.io/<owner>/patchmon-server.
+# Agent version = <last tag>.<commits since tag>, e.g. 2.1.8.17, so every push
+# yields a higher agent version and hosts update after "Fetch Reports".
+on:
+  push:
+    branches:
+      - test/v2.1.8-reboot
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository_owner == 'FlashmanBTC'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve versions
+        id: ver
+        run: |
+          set -euo pipefail
+          git fetch --tags --quiet https://github.com/PatchMon/PatchMon.git || true
+          BASE_RAW="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*')"
+          BASE="${BASE_RAW#v}"
+          DIST="$(git rev-list --count "${BASE_RAW}..HEAD")"
+          echo "server=${BASE}" >> "$GITHUB_OUTPUT"
+          echo "agent=${BASE}.${DIST}" >> "$GITHUB_OUTPUT"
+          echo "server=${BASE} agent=${BASE}.${DIST}"
+
+      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417
+        with:
+          go-version-file: 'agent-source-code/go.mod'
+          cache-dependency-path: |
+            agent-source-code/go.sum
+            server-source-code/go.sum
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: "package.json"
+          cache: "npm"
+
+      # Version must come via -ldflags; the server parses it from the binary.
+      - name: Build agent binaries
+        env:
+          VERSION: ${{ steps.ver.outputs.agent }}
+        run: |
+          set -euo pipefail
+          make -C agent-source-code build-linux build-freebsd build-windows VERSION="$VERSION"
+          mkdir -p agents-prebuilt
+          cp -f agent-source-code/build/patchmon-agent-* agents-prebuilt/
+          ls -la agents-prebuilt
+
+      - name: Build frontend for embed
+        run: |
+          npm ci
+          npm run build --workspace=frontend
+          rm -rf server-source-code/cmd/server/static/frontend/dist
+          mkdir -p server-source-code/cmd/server/static/frontend
+          cp -r frontend/dist server-source-code/cmd/server/static/frontend/
+
+      - name: Build server binaries
+        working-directory: server-source-code
+        env:
+          VERSION: ${{ steps.ver.outputs.server }}
+        run: |
+          set -euo pipefail
+          mkdir -p ../server-prebuilt
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -buildvcs=false \
+              -ldflags="-s -w -X github.com/PatchMon/PatchMon/server-source-code/internal/config.DefaultVersion=${VERSION}" \
+              -o "../server-prebuilt/patchmon-server-linux-${arch}" ./cmd/server
+          done
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
+        with:
+          platforms: linux/arm64
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+
+      - name: Image name
+        id: img
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/patchmon-server" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: .
+          file: docker/server.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.img.outputs.name }}:reboot
+            ${{ steps.img.outputs.name }}:${{ steps.ver.outputs.agent }}
+          cache-from: type=gha,scope=fork-server
+          cache-to: type=gha,mode=max,scope=fork-server
